@@ -6,6 +6,8 @@ import 'package:video_downloader/extractors/media_extractor.dart';
 import 'package:video_downloader/models/media_info.dart';
 import 'package:video_downloader/models/media_option.dart';
 
+/// On Android, extracts Instagram media with the yt-dlp copy bundled in the
+/// app (see `YtDlpExtractor.kt`). Elsewhere it falls back to the backend.
 class InstagramExtractor implements MediaExtractor {
   InstagramExtractor({required this.backendUrl})
     : _fallback = GenericExtractor(
@@ -17,6 +19,10 @@ class InstagramExtractor implements MediaExtractor {
   final GenericExtractor _fallback;
   SupportedPlatform get platform => SupportedPlatform.instagram;
   static const _channel = MethodChannel('video_downloader/instagram');
+
+  /// One yt-dlp run returns both the info and the formats, so the options are
+  /// kept here between [fetchInfo] and [listOptions] instead of running twice.
+  final Map<String, List<MediaOption>> _optionsByUrl = {};
 
   @override
   bool canHandle(Uri url) {
@@ -30,33 +36,18 @@ class InstagramExtractor implements MediaExtractor {
       return _fallback.fetchInfo(url);
     }
 
-    try {
-      final map = await _channel.invokeMapMethod<String, dynamic>('extract', {
-        'url': url.toString(),
-        'mode': 'info',
-      });
-      if (map == null) {
-        throw const FormatException(
-          'O extrator Android não retornou informações.',
-        );
-      }
-      return MediaInfo(
-        platform: SupportedPlatform.instagram,
-        title: map['title'] as String? ?? 'Mídia do Instagram',
-        author: map['author'] as String? ?? 'Desconhecido',
-        thumbnail: map['thumbnail'] as String? ?? '',
-        duration: Duration(
-          seconds: (map['durationSeconds'] as num?)?.toInt() ?? 0,
-        ),
-        originalUrl: url.toString(),
-      );
-    } on PlatformException catch (error) {
-      throw FormatException(
-        error.message?.isNotEmpty == true
-            ? error.message!
-            : 'Falha ao extrair o Instagram.',
-      );
-    }
+    final map = await _extract(url);
+    _optionsByUrl[url.toString()] = parseOptions(map['options']);
+    return MediaInfo(
+      platform: SupportedPlatform.instagram,
+      title: map['title'] as String? ?? 'Mídia do Instagram',
+      author: map['author'] as String? ?? 'Desconhecido',
+      thumbnail: map['thumbnail'] as String? ?? '',
+      duration: Duration(
+        seconds: (map['durationSeconds'] as num?)?.toInt() ?? 0,
+      ),
+      originalUrl: url.toString(),
+    );
   }
 
   @override
@@ -69,33 +60,50 @@ class InstagramExtractor implements MediaExtractor {
       return _fallback.listOptions(info);
     }
 
+    final cached = _optionsByUrl.remove(info.originalUrl);
+    if (cached != null) {
+      return cached;
+    }
+    final map = await _extract(url);
+    return parseOptions(map['options']);
+  }
+
+  Future<Map<String, dynamic>> _extract(Uri url) async {
     try {
       final map = await _channel.invokeMapMethod<String, dynamic>('extract', {
         'url': url.toString(),
-        'mode': 'options',
       });
-      final list = map?['options'] as List<dynamic>? ?? const [];
-      return list
-          .whereType<Map>()
-          .map((item) {
-            final option = Map<String, dynamic>.from(item);
-            return MediaOption(
-              type: MediaType.video,
-              format: option['format'] as String? ?? 'mp4',
-              quality: option['quality'] as String? ?? 'Original',
-              url: option['url'] as String? ?? '',
-              estimatedBytes: (option['estimatedBytes'] as num?)?.toInt(),
-              sizeLabel: option['sizeLabel'] as String?,
-            );
-          })
-          .where((option) => option.url.isNotEmpty)
-          .toList();
+      if (map == null) {
+        throw const FormatException(
+          'O extrator Android não retornou informações.',
+        );
+      }
+      return map;
     } on PlatformException catch (error) {
       throw FormatException(
         error.message?.isNotEmpty == true
             ? error.message!
-            : 'Falha ao listar opções do Instagram.',
+            : 'Falha ao extrair o Instagram.',
       );
     }
+  }
+
+  static List<MediaOption> parseOptions(Object? raw) {
+    final list = raw is List ? raw : const [];
+    return list
+        .whereType<Map>()
+        .map((item) {
+          final option = Map<String, dynamic>.from(item);
+          return MediaOption(
+            type: MediaType.video,
+            format: option['format'] as String? ?? 'mp4',
+            quality: option['quality'] as String? ?? 'Original',
+            url: option['url'] as String? ?? '',
+            estimatedBytes: (option['estimatedBytes'] as num?)?.toInt(),
+            sizeLabel: option['sizeLabel'] as String?,
+          );
+        })
+        .where((option) => option.url.isNotEmpty)
+        .toList();
   }
 }

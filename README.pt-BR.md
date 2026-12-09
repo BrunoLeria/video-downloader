@@ -10,7 +10,9 @@ enviadas para um backend Python configurável.
 ## Funcionalidades
 
 - Extração de vídeo e áudio do YouTube
-- Reels e publicações do Instagram pelo extrator nativo Android
+- Reels e publicações do Instagram no Android por um yt-dlp embutido
+  ([youtubedl-android](https://github.com/JunkFood02/youtubedl-android)),
+  que se atualiza para a versão estável mais recente no máximo uma vez por dia
 - Detecção de plataforma e normalização de URLs
 - Seleção da qualidade do download
 - Download rápido de MP4 e compartilhamento

@@ -27,5 +27,26 @@ void main() {
     test('identifica o resultado como Instagram', () {
       expect(extractor.platform, SupportedPlatform.instagram);
     });
+
+    test('converte as opções do yt-dlp e descarta URLs vazias', () {
+      final options = InstagramExtractor.parseOptions([
+        {
+          'format': 'mp4',
+          'quality': '1080p',
+          'url': 'https://scontent.cdninstagram.com/v/a.mp4',
+          'estimatedBytes': 1234,
+        },
+        {'format': 'mp4', 'quality': '720p', 'url': ''},
+        'invalid',
+      ]);
+
+      expect(options, hasLength(1));
+      expect(options.single.quality, '1080p');
+      expect(options.single.estimatedBytes, 1234);
+    });
+
+    test('retorna lista vazia quando não há opções', () {
+      expect(InstagramExtractor.parseOptions(null), isEmpty);
+    });
   });
 }

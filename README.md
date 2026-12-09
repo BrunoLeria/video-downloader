@@ -9,7 +9,9 @@ supported extraction requests are sent to a configurable Python backend.
 ## Features
 
 - YouTube video and audio extraction
-- Instagram Reels and posts through the Android-native extractor
+- Instagram Reels and posts on Android through a bundled yt-dlp
+  ([youtubedl-android](https://github.com/JunkFood02/youtubedl-android)),
+  which updates itself to the latest stable yt-dlp at most once a day
 - Platform detection and URL normalization
 - Download quality selection
 - Quick MP4 download and share flow
