@@ -466,12 +466,19 @@ class AppProvider extends ChangeNotifier {
       '/BrunoLeria/video-downloader/issues/new',
       {
         'title':
-            'Instagram extraction failed: ${report.originalUrl.length > 80 ? '${report.originalUrl.substring(0, 80)}...' : report.originalUrl}',
+            '${_platformLabel(report.platform)} extraction failed: ${report.originalUrl.length > 80 ? '${report.originalUrl.substring(0, 80)}...' : report.originalUrl}',
         'body': '```json\n$body\n```',
         'labels': 'bug,debug-report',
       },
     );
     return launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  static String _platformLabel(String platform) {
+    if (platform.isEmpty) {
+      return 'Media';
+    }
+    return '${platform[0].toUpperCase()}${platform.substring(1)}';
   }
 
   Future<void> _recordDebugReport({
