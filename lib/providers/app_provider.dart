@@ -153,9 +153,12 @@ class AppProvider extends ChangeNotifier {
         return;
       }
 
-      if (kReleaseMode &&
-          (detector == SupportedPlatform.instagram ||
-              detector == SupportedPlatform.generic)) {
+      // On Android, Instagram is extracted in-app by the bundled yt-dlp, so
+      // only links that actually go through the backend need a public one.
+      final usesBackend =
+          detector == SupportedPlatform.generic ||
+          (detector == SupportedPlatform.instagram && !Platform.isAndroid);
+      if (kReleaseMode && usesBackend) {
         final backend = Uri.tryParse(_settings.backendUrl);
         final isLocalBackend =
             backend != null &&
