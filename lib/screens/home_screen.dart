@@ -192,6 +192,30 @@ class _HomeScreenState extends State<HomeScreen> {
                         app.errorMessage!,
                         style: const TextStyle(fontWeight: FontWeight.w500),
                       ),
+                      if (app.needsInstagramLogin &&
+                          app.instagramLoginSupported) ...[
+                        const SizedBox(height: 8),
+                        FilledButton.icon(
+                          onPressed: app.isLoading
+                              ? null
+                              : () async {
+                                  final ok = await app.loginInstagramAndRetry();
+                                  if (!ok && context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Login não concluído.'),
+                                      ),
+                                    );
+                                  }
+                                },
+                          icon: const Icon(Icons.login),
+                          label: Text(
+                            app.instagramLoggedIn
+                                ? 'Entrar novamente no Instagram'
+                                : 'Entrar no Instagram',
+                          ),
+                        ),
+                      ],
                       if (!kReleaseMode && app.debugErrorDetails != null) ...[
                         const SizedBox(height: 8),
                         SelectableText(
