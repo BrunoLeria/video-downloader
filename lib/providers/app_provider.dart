@@ -24,6 +24,7 @@ import 'package:video_downloader/services/permission_service.dart';
 import 'package:video_downloader/services/platform_detector.dart';
 import 'package:video_downloader/services/settings_service.dart';
 import 'package:video_downloader/services/url_normalizer.dart';
+import 'package:video_downloader/services/ytdlp_service.dart';
 
 class AppProvider extends ChangeNotifier {
   AppProvider() {
@@ -388,7 +389,11 @@ class AppProvider extends ChangeNotifier {
   }) async {
     final safeName = _safeName(
       '${info.title}_${option.quality}_${option.format}',
-      extension: option.type == MediaType.image ? option.format : 'mp4',
+      // yt-dlp options name their real container (mp4 or m4a); direct
+      // downloads keep the .mp4 they always used, except photos.
+      extension: option.type == MediaType.image || option.ytDlpSelector != null
+          ? option.format
+          : 'mp4',
     );
     final task = DownloadTask(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -427,31 +432,48 @@ class AppProvider extends ChangeNotifier {
         title: info.title,
         progress: 0,
       );
-      final filePath = await DownloadService.downloadFile(
-        url: option.url,
-        savePath: savePath,
-        cancelToken: task.cancelToken,
-        onProgress: (received, total) {
-          final progress = total > 0 ? (received / total) : 0.0;
-          final updated = task.copyWith(
-            progress: progress,
-            bytesReceived: received,
-            totalBytes: total,
-            status: 'downloading',
-          );
-          final list = [..._downloads];
-          final index = list.indexWhere((item) => item.id == task.id);
-          if (index >= 0) {
-            list[index] = updated;
-            _downloads = list;
-            notifyListeners();
-          }
-          NotificationService.showProgressNotification(
-            title: info.title,
-            progress: (progress * 100).round(),
-          );
-        },
-      );
+      void onProgress(int received, int total) {
+        final progress = total > 0 ? (received / total) : 0.0;
+        final updated = task.copyWith(
+          progress: progress,
+          bytesReceived: received,
+          totalBytes: total,
+          status: 'downloading',
+        );
+        final list = [..._downloads];
+        final index = list.indexWhere((item) => item.id == task.id);
+        if (index >= 0) {
+          list[index] = updated;
+          _downloads = list;
+          notifyListeners();
+        }
+        NotificationService.showProgressNotification(
+          title: info.title,
+          progress: (progress * 100).round(),
+        );
+      }
+
+      final String filePath;
+      if (option.ytDlpSelector != null) {
+        // yt-dlp reports a fraction; show it against the estimated size.
+        final total = option.estimatedBytes ?? 0;
+        filePath = await YtDlpService.download(
+          option: option,
+          savePath: savePath,
+          id: task.id,
+          cancelToken: task.cancelToken,
+          onProgress: (fraction) => total > 0
+              ? onProgress((fraction * total).round(), total)
+              : onProgress((fraction * 1000).round(), 1000),
+        );
+      } else {
+        filePath = await DownloadService.downloadFile(
+          url: option.url,
+          savePath: savePath,
+          cancelToken: task.cancelToken,
+          onProgress: onProgress,
+        );
+      }
 
       final completion = task.copyWith(
         status: 'completed',
@@ -694,12 +716,30 @@ class AppProvider extends ChangeNotifier {
 
   String _safeName(String input, {String extension = 'mp4'}) {
     const accents = {
-      'á': 'a', 'à': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a',
-      'é': 'e', 'ê': 'e', 'è': 'e', 'ë': 'e',
-      'í': 'i', 'î': 'i', 'ì': 'i', 'ï': 'i',
-      'ó': 'o', 'ô': 'o', 'õ': 'o', 'ò': 'o', 'ö': 'o',
-      'ú': 'u', 'û': 'u', 'ù': 'u', 'ü': 'u',
-      'ç': 'c', 'ñ': 'n',
+      'á': 'a',
+      'à': 'a',
+      'â': 'a',
+      'ã': 'a',
+      'ä': 'a',
+      'é': 'e',
+      'ê': 'e',
+      'è': 'e',
+      'ë': 'e',
+      'í': 'i',
+      'î': 'i',
+      'ì': 'i',
+      'ï': 'i',
+      'ó': 'o',
+      'ô': 'o',
+      'õ': 'o',
+      'ò': 'o',
+      'ö': 'o',
+      'ú': 'u',
+      'û': 'u',
+      'ù': 'u',
+      'ü': 'u',
+      'ç': 'c',
+      'ñ': 'n',
     };
     final folded = input.split('').map((char) {
       final lower = char.toLowerCase();
