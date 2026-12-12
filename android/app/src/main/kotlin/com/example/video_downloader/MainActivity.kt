@@ -15,6 +15,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        configureYtDlpChannel(flutterEngine)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             channelName,
@@ -70,6 +71,70 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /**
+     * yt-dlp for YouTube: `extract` lists the qualities, `download` downloads
+     * and merges one of them (reporting `progress` back to Dart by id), and
+     * `cancel` stops a download.
+     */
+    private fun configureYtDlpChannel(flutterEngine: FlutterEngine) {
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, YTDLP_CHANNEL)
+        channel.setMethodCallHandler { call, result ->
+            val url = call.argument<String>("url")
+            when (call.method) {
+                "extract" -> {
+                    if (url.isNullOrBlank() || !isYoutubeUrl(url)) {
+                        result.error("INVALID_URL", "A URL não pertence ao YouTube.", null)
+                        return@setMethodCallHandler
+                    }
+                    runInBackground(result) { extractor.extract(url) }
+                }
+                "download" -> {
+                    val selector = call.argument<String>("selector")
+                    val outputPath = call.argument<String>("outputPath")
+                    val id = call.argument<String>("id")
+                    if (url.isNullOrBlank() || !(isYoutubeUrl(url) || isInstagramUrl(url)) ||
+                        selector.isNullOrBlank() || outputPath.isNullOrBlank() || id.isNullOrBlank()
+                    ) {
+                        result.error("INVALID_ARGUMENTS", "Parâmetros de download inválidos.", null)
+                        return@setMethodCallHandler
+                    }
+                    runInBackground(result) {
+                        extractor.download(url, selector, outputPath, id) { progress ->
+                            runOnUiThread {
+                                channel.invokeMethod("progress", mapOf("id" to id, "progress" to progress))
+                            }
+                        }
+                    }
+                }
+                "cancel" -> {
+                    val id = call.argument<String>("id")
+                    result.success(id != null && extractor.cancel(id))
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun runInBackground(result: MethodChannel.Result, work: () -> Any?) {
+        executor.execute {
+            try {
+                val value = work()
+                runOnUiThread { result.success(value) }
+            } catch (error: MediaExtractException) {
+                runOnUiThread { result.error(error.code, error.message, error.details) }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    result.error("EXTRACTION_FAILED", error.message ?: "Falha no yt-dlp.", null)
+                }
+            }
+        }
+    }
+
+    private fun isYoutubeUrl(rawUrl: String): Boolean {
+        val host = Uri.parse(rawUrl).host?.lowercase() ?: return false
+        return host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com")
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
@@ -89,5 +154,6 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val LOGIN_REQUEST_CODE = 4301
+        const val YTDLP_CHANNEL = "video_downloader/ytdlp"
     }
 }

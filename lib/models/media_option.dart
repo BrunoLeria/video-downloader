@@ -9,6 +9,7 @@ class MediaOption {
     this.estimatedBytes,
     this.sizeLabel,
     this.item,
+    this.ytDlpSelector,
   });
 
   final MediaType type;
@@ -22,6 +23,10 @@ class MediaOption {
   /// carousel); null when the media has a single item.
   final int? item;
 
+  /// When set, [url] is the page and the bundled yt-dlp downloads this
+  /// quality (`video:<res>` or `audio`), merging video and audio if needed.
+  final String? ytDlpSelector;
+
   String get label => '${quality.isNotEmpty ? quality : 'Padrão'} • $format';
 
   Map<String, dynamic> toJson() => {
@@ -32,6 +37,7 @@ class MediaOption {
         'estimatedBytes': estimatedBytes,
         'sizeLabel': sizeLabel,
         'item': item,
+        'ytDlpSelector': ytDlpSelector,
       };
 
   factory MediaOption.fromJson(Map<String, dynamic> json) {
@@ -46,6 +52,7 @@ class MediaOption {
       estimatedBytes: (json['estimatedBytes'] as num?)?.toInt(),
       sizeLabel: json['sizeLabel'] as String?,
       item: (json['item'] as num?)?.toInt(),
+      ytDlpSelector: json['ytDlpSelector'] as String?,
     );
   }
 }

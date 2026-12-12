@@ -38,6 +38,7 @@ android {
             useLegacyPackaging = true
             // A zip archive named .so, not an ELF library: stripping it fails.
             keepDebugSymbols += "**/libpython.zip.so"
+            keepDebugSymbols += "**/libffmpeg.zip.so"
         }
     }
 
@@ -59,6 +60,8 @@ kotlin {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    // Merges YouTube's separate video and audio streams into one MP4.
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
 }
 
 flutter {
