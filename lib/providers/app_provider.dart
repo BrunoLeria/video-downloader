@@ -18,6 +18,7 @@ import 'package:video_downloader/models/media_info.dart';
 import 'package:video_downloader/models/media_option.dart';
 import 'package:video_downloader/services/app_database.dart';
 import 'package:video_downloader/services/download_service.dart';
+import 'package:video_downloader/services/instagram_session_service.dart';
 import 'package:video_downloader/services/notification_service.dart';
 import 'package:video_downloader/services/permission_service.dart';
 import 'package:video_downloader/services/platform_detector.dart';
@@ -32,6 +33,8 @@ class AppProvider extends ChangeNotifier {
   late final SettingsService _settingsService;
   final AppDatabase _database = AppDatabase.instance;
   final List<MediaExtractor> _extractors = [];
+  final InstagramSessionService _instagramSession =
+      const InstagramSessionService();
 
   AppSettings _settings = const AppSettings();
   bool _isLoading = false;
@@ -43,6 +46,9 @@ class AppProvider extends ChangeNotifier {
   List<DownloadTask> _downloads = const [];
   List<DownloadHistoryItem> _history = const [];
   List<DebugReport> _debugReports = const [];
+  bool _instagramLoggedIn = false;
+  bool _needsInstagramLogin = false;
+  String? _lastAttemptedUrl;
 
   AppSettings get settings => _settings;
   bool get isLoading => _isLoading;
@@ -54,6 +60,11 @@ class AppProvider extends ChangeNotifier {
   List<DownloadTask> get downloads => _downloads;
   List<DownloadHistoryItem> get history => _history;
   List<DebugReport> get debugReports => _debugReports;
+  bool get instagramLoginSupported => _instagramSession.isSupported;
+  bool get instagramLoggedIn => _instagramLoggedIn;
+
+  /// The last fetch failed because Instagram wants a logged-in session.
+  bool get needsInstagramLogin => _needsInstagramLogin;
 
   MediaOption? get quickDownloadOption {
     if (_currentOptions.isEmpty) {
@@ -104,7 +115,46 @@ class AppProvider extends ChangeNotifier {
     _history = await _database.fetchDownloads();
     _debugReports = await _database.fetchDebugReports();
     await NotificationService.initialize();
+    await _refreshInstagramSession();
     notifyListeners();
+  }
+
+  Future<void> _refreshInstagramSession() async {
+    try {
+      _instagramLoggedIn = await _instagramSession.isLoggedIn();
+    } catch (error) {
+      debugPrint('Não foi possível ler a sessão do Instagram: $error');
+      _instagramLoggedIn = false;
+    }
+  }
+
+  /// Opens Instagram's login page. Returns true when a session was saved.
+  Future<bool> loginInstagram() async {
+    final ok = await _instagramSession.login();
+    await _refreshInstagramSession();
+    notifyListeners();
+    return ok;
+  }
+
+  Future<void> logoutInstagram() async {
+    await _instagramSession.logout();
+    await _refreshInstagramSession();
+    notifyListeners();
+  }
+
+  /// Logs in and, when it works, fetches the link that asked for login again.
+  Future<bool> loginInstagramAndRetry() async {
+    // A session Instagram rejected is replaced, not reused: the login page
+    // would otherwise close at once on the old sessionid cookie.
+    if (_instagramLoggedIn) {
+      await _instagramSession.logout();
+    }
+    final ok = await loginInstagram();
+    final url = _lastAttemptedUrl;
+    if (ok && url != null) {
+      await fetchMedia(url);
+    }
+    return ok;
   }
 
   Future<void> saveSettings(AppSettings settings) async {
@@ -137,6 +187,8 @@ class AppProvider extends ChangeNotifier {
   Future<void> fetchMedia(String rawUrl) async {
     _errorMessage = null;
     _debugErrorDetails = null;
+    _needsInstagramLogin = false;
+    _lastAttemptedUrl = rawUrl;
     if (rawUrl.trim().isEmpty) {
       _errorMessage = 'Cole um link antes de buscar.';
       notifyListeners();
@@ -211,6 +263,22 @@ class AppProvider extends ChangeNotifier {
       debugPrintStack(stackTrace: stackTrace);
       var userMessage =
           'Não foi possível carregar a mídia. Verifique o link e tente novamente.';
+      if (error is InstagramLoginRequiredException) {
+        _needsInstagramLogin = true;
+        _errorMessage = error.loggedIn
+            ? 'O Instagram recusou o acesso mesmo com sua conta conectada. '
+                  'Verifique se você consegue ver o post no Instagram ou '
+                  'entre novamente.'
+            : 'O Instagram exige login para liberar este conteúdo. '
+                  'Entre com sua conta para baixar.';
+        _currentMedia = null;
+        _currentOptions = const [];
+        // Without a session this is expected, not a bug worth reporting.
+        if (!error.loggedIn) {
+          return;
+        }
+        userMessage = _errorMessage!;
+      }
       if (error is DioException) {
         switch (error.type) {
           case DioExceptionType.connectionError:
