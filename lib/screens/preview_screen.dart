@@ -60,7 +60,8 @@ class PreviewScreen extends StatelessWidget {
                 children: [
                   PlatformBadge(platform: media.platform),
                   const Spacer(),
-                  Text('${media.duration.inMinutes} min'),
+                  if (media.duration > Duration.zero)
+                    Text('${media.duration.inMinutes} min'),
                 ],
               ),
               const SizedBox(height: 12),

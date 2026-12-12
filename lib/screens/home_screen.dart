@@ -252,7 +252,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           : const Icon(Icons.play_circle_fill, size: 40),
                       title: Text(app.currentMedia!.title),
                       subtitle: Text(
-                        '${app.currentMedia!.author} • ${app.currentMedia!.duration.inMinutes} min',
+                        app.currentMedia!.duration == Duration.zero
+                            ? app.currentMedia!.author
+                            : '${app.currentMedia!.author} • ${app.currentMedia!.duration.inMinutes} min',
                       ),
                       trailing: const Icon(Icons.open_in_new),
                     ),
