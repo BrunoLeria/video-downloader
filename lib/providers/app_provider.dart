@@ -630,10 +630,24 @@ class AppProvider extends ChangeNotifier {
     return {'platform': Platform.operatingSystem};
   }
 
-  String _safeName(String input) {
-    final safe = input
+  String _safeName(String input, {String extension = 'mp4'}) {
+    const accents = {
+      'á': 'a', 'à': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a',
+      'é': 'e', 'ê': 'e', 'è': 'e', 'ë': 'e',
+      'í': 'i', 'î': 'i', 'ì': 'i', 'ï': 'i',
+      'ó': 'o', 'ô': 'o', 'õ': 'o', 'ò': 'o', 'ö': 'o',
+      'ú': 'u', 'û': 'u', 'ù': 'u', 'ü': 'u',
+      'ç': 'c', 'ñ': 'n',
+    };
+    final folded = input.split('').map((char) {
+      final lower = char.toLowerCase();
+      final plain = accents[lower];
+      if (plain == null) return char;
+      return char == lower ? plain : plain.toUpperCase();
+    }).join();
+    final safe = folded
         .replaceAll(RegExp(r'[^a-zA-Z0-9_\-\s]'), '')
         .replaceAll(RegExp(r'\s+'), '_');
-    return '${safe.isEmpty ? 'download' : safe}.mp4';
+    return '${safe.isEmpty ? 'download' : safe}.$extension';
   }
 }
