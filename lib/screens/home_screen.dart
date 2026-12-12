@@ -282,7 +282,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             );
                           },
                     icon: const Icon(Icons.flash_on),
-                    label: const Text('Compartilhamento rápido (MP4)'),
+                    label: Text(app.quickShareLabel),
                   ),
                 ),
               if (app.currentMedia == null && !app.isLoading)
