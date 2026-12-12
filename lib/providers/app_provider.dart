@@ -67,40 +67,68 @@ class AppProvider extends ChangeNotifier {
   bool get needsInstagramLogin => _needsInstagramLogin;
 
   MediaOption? get quickDownloadOption {
-    if (_currentOptions.isEmpty) {
-      return null;
-    }
+    final options = quickDownloadOptions;
+    return options.isEmpty ? null : options.first;
+  }
 
-    final candidates = _currentOptions.where(
-      (option) =>
-          option.type != MediaType.audio && option.url.trim().isNotEmpty,
+  /// What the quick share sends: the best option of every item of a
+  /// multi-item post (an Instagram carousel), or the single best option.
+  List<MediaOption> get quickDownloadOptions =>
+      bestOptionPerItem(_currentOptions);
+
+  String get quickShareLabel {
+    final options = quickDownloadOptions;
+    if (options.length > 1) {
+      return 'Compartilhamento rápido (${options.length} itens)';
+    }
+    if (options.isNotEmpty && options.first.type == MediaType.image) {
+      return 'Compartilhamento rápido (foto)';
+    }
+    return 'Compartilhamento rápido (MP4)';
+  }
+
+  /// The best option of each item, in item order. Options without an item
+  /// index form a single group, so single-item media yields one option.
+  static List<MediaOption> bestOptionPerItem(List<MediaOption> options) {
+    final groups = <int?, List<MediaOption>>{};
+    for (final option in options) {
+      if (option.url.trim().isEmpty) {
+        continue;
+      }
+      groups.putIfAbsent(option.item, () => []).add(option);
+    }
+    return [
+      for (final group in groups.values) _bestOption(group),
+    ];
+  }
+
+  /// Prefers video or photo over audio, then MP4, then the highest quality.
+  static MediaOption _bestOption(List<MediaOption> options) {
+    final candidates = options.where(
+      (option) => option.type != MediaType.audio,
     );
     if (candidates.isEmpty) {
-      final audio = _currentOptions.where(
-        (option) => option.url.trim().isNotEmpty,
-      );
-      return audio.isEmpty ? null : audio.first;
+      return options.first;
     }
-
-    int score(MediaOption option) {
-      final quality =
-          int.tryParse(
-            RegExp(r'(\d{3,4})p')
-                    .firstMatch(option.quality.toLowerCase())
-                    ?.group(1) ??
-                '',
-          ) ??
-          0;
-      final format = option.format.toLowerCase();
-      final mp4Score = format == 'mp4' ? 1000000 : 0;
-      return mp4Score +
-          quality * 1000 +
-          (option.estimatedBytes ?? 0).clamp(0, 999);
-    }
-
     return candidates.reduce(
-      (best, option) => score(option) > score(best) ? option : best,
+      (best, option) => _optionScore(option) > _optionScore(best) ? option : best,
     );
+  }
+
+  static int _optionScore(MediaOption option) {
+    final quality =
+        int.tryParse(
+          RegExp(r'(\d{3,4})p')
+                  .firstMatch(option.quality.toLowerCase())
+                  ?.group(1) ??
+              '',
+        ) ??
+        0;
+    final format = option.format.toLowerCase();
+    final mp4Score = format == 'mp4' ? 1000000 : 0;
+    return mp4Score +
+        quality * 1000 +
+        (option.estimatedBytes ?? 0).clamp(0, 999);
   }
 
   Future<void> initialize() async {
@@ -324,8 +352,43 @@ class AppProvider extends ChangeNotifier {
     MediaOption option, {
     bool quickShare = false,
   }) async {
+    final temporary = quickShare && _settings.autoDeleteQuickShare;
+    final saved = await _downloadToFile(info, option, temporary: temporary);
+    if (saved == null) {
+      return false;
+    }
+    if (quickShare) {
+      await _shareAndCleanUp([saved], temporary: temporary);
+    } else {
+      await OpenFilex.open(saved.path);
+    }
+    notifyListeners();
+    return true;
+  }
+
+  /// Downloads every option in turn, without opening the files.
+  /// Returns how many were saved.
+  Future<int> downloadAll(MediaInfo info, List<MediaOption> options) async {
+    var saved = 0;
+    for (final option in options) {
+      if (await _downloadToFile(info, option, temporary: false) != null) {
+        saved++;
+      }
+    }
+    notifyListeners();
+    return saved;
+  }
+
+  /// Downloads [option] and records it. A [temporary] file (quick share with
+  /// auto-delete) is kept out of the history. Returns null on failure.
+  Future<({String taskId, String path})?> _downloadToFile(
+    MediaInfo info,
+    MediaOption option, {
+    required bool temporary,
+  }) async {
     final safeName = _safeName(
       '${info.title}_${option.quality}_${option.format}',
+      extension: option.type == MediaType.image ? option.format : 'mp4',
     );
     final task = DownloadTask(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -404,7 +467,7 @@ class AppProvider extends ChangeNotifier {
 
       final file = File(filePath);
       final stat = await file.stat();
-      if (!quickShare || !_settings.autoDeleteQuickShare) {
+      if (!temporary) {
         final entry = DownloadHistoryItem(
           id: null,
           title: info.title,
@@ -422,20 +485,8 @@ class AppProvider extends ChangeNotifier {
         title: 'Download finalizado',
         body: 'Arquivo salvo em ${directory.path}',
       );
-      if (quickShare) {
-        await SharePlus.instance.share(ShareParams(files: [XFile(filePath)]));
-        if (_settings.autoDeleteQuickShare) {
-          await File(filePath).delete();
-          if (index >= 0) {
-            list[index] = completion.copyWith(filePath: '');
-            _downloads = list;
-          }
-        }
-      } else {
-        await OpenFilex.open(filePath);
-      }
       notifyListeners();
-      return true;
+      return (taskId: task.id, path: filePath);
     } catch (error, stackTrace) {
       final message = error.toString();
       _debugErrorDetails = kDebugMode ? '$message\n$stackTrace' : null;
@@ -461,19 +512,58 @@ class AppProvider extends ChangeNotifier {
         debugPrintStack(stackTrace: notificationStackTrace);
       }
       notifyListeners();
-      return false;
+      return null;
     }
+  }
+
+  /// Opens the share sheet with all [files] at once, then deletes them when
+  /// they were only downloaded to be shared.
+  Future<void> _shareAndCleanUp(
+    List<({String taskId, String path})> files, {
+    required bool temporary,
+  }) async {
+    await SharePlus.instance.share(
+      ShareParams(files: [for (final file in files) XFile(file.path)]),
+    );
+    if (!temporary) {
+      return;
+    }
+    final list = [..._downloads];
+    for (final file in files) {
+      await File(file.path).delete();
+      final index = list.indexWhere((item) => item.id == file.taskId);
+      if (index >= 0) {
+        list[index] = list[index].copyWith(filePath: '');
+      }
+    }
+    _downloads = list;
   }
 
   Future<bool> quickDownload() async {
     final media = _currentMedia;
-    final option = quickDownloadOption;
-    if (media == null || option == null) {
+    final options = quickDownloadOptions;
+    if (media == null || options.isEmpty) {
       _errorMessage = 'Nenhuma opção de download está disponível.';
       notifyListeners();
       return false;
     }
-    return downloadMedia(media, option, quickShare: true);
+    if (options.length == 1) {
+      return downloadMedia(media, options.first, quickShare: true);
+    }
+    final temporary = _settings.autoDeleteQuickShare;
+    final saved = <({String taskId, String path})>[];
+    for (final option in options) {
+      final file = await _downloadToFile(media, option, temporary: temporary);
+      if (file != null) {
+        saved.add(file);
+      }
+    }
+    if (saved.isEmpty) {
+      return false;
+    }
+    await _shareAndCleanUp(saved, temporary: temporary);
+    notifyListeners();
+    return true;
   }
 
   Future<void> cancelDownload(String taskId) async {
@@ -602,10 +692,24 @@ class AppProvider extends ChangeNotifier {
     return {'platform': Platform.operatingSystem};
   }
 
-  String _safeName(String input) {
-    final safe = input
+  String _safeName(String input, {String extension = 'mp4'}) {
+    const accents = {
+      'á': 'a', 'à': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a',
+      'é': 'e', 'ê': 'e', 'è': 'e', 'ë': 'e',
+      'í': 'i', 'î': 'i', 'ì': 'i', 'ï': 'i',
+      'ó': 'o', 'ô': 'o', 'õ': 'o', 'ò': 'o', 'ö': 'o',
+      'ú': 'u', 'û': 'u', 'ù': 'u', 'ü': 'u',
+      'ç': 'c', 'ñ': 'n',
+    };
+    final folded = input.split('').map((char) {
+      final lower = char.toLowerCase();
+      final plain = accents[lower];
+      if (plain == null) return char;
+      return char == lower ? plain : plain.toUpperCase();
+    }).join();
+    final safe = folded
         .replaceAll(RegExp(r'[^a-zA-Z0-9_\-\s]'), '')
         .replaceAll(RegExp(r'\s+'), '_');
-    return '${safe.isEmpty ? 'download' : safe}.mp4';
+    return '${safe.isEmpty ? 'download' : safe}.$extension';
   }
 }

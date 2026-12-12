@@ -14,7 +14,11 @@ class MediaOptionCard extends StatelessWidget {
       child: ListTile(
         onTap: onTap,
         leading: Icon(
-          option.type == MediaType.audio ? Icons.audiotrack : Icons.videocam,
+          switch (option.type) {
+            MediaType.audio => Icons.audiotrack,
+            MediaType.image => Icons.image,
+            _ => Icons.videocam,
+          },
           color: Theme.of(context).colorScheme.primary,
         ),
         title: Text('${option.quality} • ${option.format.toUpperCase()}'),

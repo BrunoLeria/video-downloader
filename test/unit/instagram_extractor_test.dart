@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_downloader/extractors/instagram_extractor.dart';
 import 'package:video_downloader/models/media_info.dart';
+import 'package:video_downloader/models/media_option.dart';
 
 void main() {
   group('InstagramExtractor', () {
@@ -75,6 +76,29 @@ void main() {
       );
       expect(error, isA<FormatException>());
       expect((error as FormatException).message, 'falhou');
+    });
+
+    test('converte fotos do yt-dlp em opções de imagem com o item', () {
+      final options = InstagramExtractor.parseOptions([
+        {
+          'type': 'image',
+          'format': 'jpg',
+          'quality': 'Foto 2 de 3',
+          'url': 'https://scontent.cdninstagram.com/v/b.jpg',
+          'item': 2,
+        },
+        {
+          'type': 'video',
+          'format': 'mp4',
+          'quality': 'Vídeo 3 de 3 • 720p',
+          'url': 'https://scontent.cdninstagram.com/v/c.mp4',
+          'item': 3,
+        },
+      ]);
+
+      expect(options.map((o) => o.type), [MediaType.image, MediaType.video]);
+      expect(options.map((o) => o.item), [2, 3]);
+      expect(options.first.format, 'jpg');
     });
 });
 }

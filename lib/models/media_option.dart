@@ -1,4 +1,4 @@
-enum MediaType { video, audio, videoAudio }
+enum MediaType { video, audio, videoAudio, image }
 
 class MediaOption {
   const MediaOption({
@@ -8,6 +8,7 @@ class MediaOption {
     required this.url,
     this.estimatedBytes,
     this.sizeLabel,
+    this.item,
   });
 
   final MediaType type;
@@ -16,6 +17,10 @@ class MediaOption {
   final String url;
   final int? estimatedBytes;
   final String? sizeLabel;
+
+  /// 1-based position of the item in a multi-item post (an Instagram
+  /// carousel); null when the media has a single item.
+  final int? item;
 
   String get label => '${quality.isNotEmpty ? quality : 'Padrão'} • $format';
 
@@ -26,6 +31,7 @@ class MediaOption {
         'url': url,
         'estimatedBytes': estimatedBytes,
         'sizeLabel': sizeLabel,
+        'item': item,
       };
 
   factory MediaOption.fromJson(Map<String, dynamic> json) {
@@ -39,6 +45,7 @@ class MediaOption {
       url: json['url'] as String? ?? '',
       estimatedBytes: (json['estimatedBytes'] as num?)?.toInt(),
       sizeLabel: json['sizeLabel'] as String?,
+      item: (json['item'] as num?)?.toInt(),
     );
   }
 }

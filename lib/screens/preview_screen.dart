@@ -34,9 +34,33 @@ class PreviewScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _downloadAll(
+    BuildContext context,
+    AppProvider app,
+    List<MediaOption> items,
+  ) async {
+    final saved = await app.downloadAll(media, items);
+    if (!context.mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          saved == items.length
+              ? '${items.length} itens baixados. Consulte a tela Downloads.'
+              : '$saved de ${items.length} itens baixados. Consulte a tela Downloads.',
+        ),
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.read<AppProvider>();
+    // One option per photo or video of a carousel; a single item when the
+    // post has only one.
+    final items = AppProvider.bestOptionPerItem(options);
     return Scaffold(
       appBar: AppBar(title: const Text('Pré-visualização')),
       body: SafeArea(
@@ -60,7 +84,8 @@ class PreviewScreen extends StatelessWidget {
                 children: [
                   PlatformBadge(platform: media.platform),
                   const Spacer(),
-                  Text('${media.duration.inMinutes} min'),
+                  if (media.duration > Duration.zero)
+                    Text('${media.duration.inMinutes} min'),
                 ],
               ),
               const SizedBox(height: 12),
@@ -80,6 +105,14 @@ class PreviewScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
+              if (items.length > 1) ...[
+                FilledButton.icon(
+                  onPressed: () => _downloadAll(context, app, items),
+                  icon: const Icon(Icons.download_for_offline),
+                  label: Text('Baixar todas (${items.length})'),
+                ),
+                const SizedBox(height: 8),
+              ],
               FilledButton.icon(
                 onPressed: options.isEmpty ? null : () => _startDownload(context, app, media, options.first),
                 icon: const Icon(Icons.download),
