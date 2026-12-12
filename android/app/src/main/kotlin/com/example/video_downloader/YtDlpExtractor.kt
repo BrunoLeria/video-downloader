@@ -64,6 +64,9 @@ class YtDlpExtractor(context: Context) {
         val request = YoutubeDLRequest(url).apply {
             addOption("--dump-single-json")
             addOption("--no-warnings")
+            if (InstagramSession.isLoggedIn(appContext)) {
+                addOption("--cookies", InstagramSession.cookieFile(appContext).absolutePath)
+            }
         }
         val response = YoutubeDL.getInstance().execute(request)
         return JSONObject(response.out)
@@ -159,7 +162,12 @@ class YtDlpExtractor(context: Context) {
             "login" in lower || "cookies" in lower || "not available" in lower ->
                 MediaExtractException(
                     "LOGIN_REQUIRED",
-                    "O Instagram não liberou este conteúdo sem login. $message",
+                    if (InstagramSession.isLoggedIn(appContext)) {
+                        "O Instagram recusou o acesso mesmo com sua conta conectada. $message"
+                    } else {
+                        "O Instagram não liberou este conteúdo sem login. $message"
+                    },
+                    mapOf("loggedIn" to InstagramSession.isLoggedIn(appContext)),
                 )
             else -> MediaExtractException("EXTRACTION_FAILED", message)
         }
