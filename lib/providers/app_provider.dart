@@ -352,8 +352,43 @@ class AppProvider extends ChangeNotifier {
     MediaOption option, {
     bool quickShare = false,
   }) async {
+    final temporary = quickShare && _settings.autoDeleteQuickShare;
+    final saved = await _downloadToFile(info, option, temporary: temporary);
+    if (saved == null) {
+      return false;
+    }
+    if (quickShare) {
+      await _shareAndCleanUp([saved], temporary: temporary);
+    } else {
+      await OpenFilex.open(saved.path);
+    }
+    notifyListeners();
+    return true;
+  }
+
+  /// Downloads every option in turn, without opening the files.
+  /// Returns how many were saved.
+  Future<int> downloadAll(MediaInfo info, List<MediaOption> options) async {
+    var saved = 0;
+    for (final option in options) {
+      if (await _downloadToFile(info, option, temporary: false) != null) {
+        saved++;
+      }
+    }
+    notifyListeners();
+    return saved;
+  }
+
+  /// Downloads [option] and records it. A [temporary] file (quick share with
+  /// auto-delete) is kept out of the history. Returns null on failure.
+  Future<({String taskId, String path})?> _downloadToFile(
+    MediaInfo info,
+    MediaOption option, {
+    required bool temporary,
+  }) async {
     final safeName = _safeName(
       '${info.title}_${option.quality}_${option.format}',
+      extension: option.type == MediaType.image ? option.format : 'mp4',
     );
     final task = DownloadTask(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -432,7 +467,7 @@ class AppProvider extends ChangeNotifier {
 
       final file = File(filePath);
       final stat = await file.stat();
-      if (!quickShare || !_settings.autoDeleteQuickShare) {
+      if (!temporary) {
         final entry = DownloadHistoryItem(
           id: null,
           title: info.title,
@@ -450,20 +485,8 @@ class AppProvider extends ChangeNotifier {
         title: 'Download finalizado',
         body: 'Arquivo salvo em ${directory.path}',
       );
-      if (quickShare) {
-        await SharePlus.instance.share(ShareParams(files: [XFile(filePath)]));
-        if (_settings.autoDeleteQuickShare) {
-          await File(filePath).delete();
-          if (index >= 0) {
-            list[index] = completion.copyWith(filePath: '');
-            _downloads = list;
-          }
-        }
-      } else {
-        await OpenFilex.open(filePath);
-      }
       notifyListeners();
-      return true;
+      return (taskId: task.id, path: filePath);
     } catch (error, stackTrace) {
       final message = error.toString();
       _debugErrorDetails = kDebugMode ? '$message\n$stackTrace' : null;
@@ -489,19 +512,58 @@ class AppProvider extends ChangeNotifier {
         debugPrintStack(stackTrace: notificationStackTrace);
       }
       notifyListeners();
-      return false;
+      return null;
     }
+  }
+
+  /// Opens the share sheet with all [files] at once, then deletes them when
+  /// they were only downloaded to be shared.
+  Future<void> _shareAndCleanUp(
+    List<({String taskId, String path})> files, {
+    required bool temporary,
+  }) async {
+    await SharePlus.instance.share(
+      ShareParams(files: [for (final file in files) XFile(file.path)]),
+    );
+    if (!temporary) {
+      return;
+    }
+    final list = [..._downloads];
+    for (final file in files) {
+      await File(file.path).delete();
+      final index = list.indexWhere((item) => item.id == file.taskId);
+      if (index >= 0) {
+        list[index] = list[index].copyWith(filePath: '');
+      }
+    }
+    _downloads = list;
   }
 
   Future<bool> quickDownload() async {
     final media = _currentMedia;
-    final option = quickDownloadOption;
-    if (media == null || option == null) {
+    final options = quickDownloadOptions;
+    if (media == null || options.isEmpty) {
       _errorMessage = 'Nenhuma opção de download está disponível.';
       notifyListeners();
       return false;
     }
-    return downloadMedia(media, option, quickShare: true);
+    if (options.length == 1) {
+      return downloadMedia(media, options.first, quickShare: true);
+    }
+    final temporary = _settings.autoDeleteQuickShare;
+    final saved = <({String taskId, String path})>[];
+    for (final option in options) {
+      final file = await _downloadToFile(media, option, temporary: temporary);
+      if (file != null) {
+        saved.add(file);
+      }
+    }
+    if (saved.isEmpty) {
+      return false;
+    }
+    await _shareAndCleanUp(saved, temporary: temporary);
+    notifyListeners();
+    return true;
   }
 
   Future<void> cancelDownload(String taskId) async {
