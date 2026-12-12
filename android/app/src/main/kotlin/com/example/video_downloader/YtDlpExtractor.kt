@@ -64,6 +64,7 @@ class YtDlpExtractor(context: Context) {
         val request = YoutubeDLRequest(url).apply {
             addOption("--dump-single-json")
             addOption("--no-warnings")
+            addOption("--socket-timeout", SOCKET_TIMEOUT_SECONDS)
             // Photo posts have no video formats. Without this flag yt-dlp stops
             // with "There is no video in this post"; with it, it still returns
             // the post, whose `thumbnail` is the original photo.
@@ -236,6 +237,12 @@ class YtDlpExtractor(context: Context) {
         const val KEY_LAST_UPDATE_CHECK = "lastUpdateCheck"
         const val UPDATE_INTERVAL_MS = 24L * 60 * 60 * 1000
         val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "heic")
+
+        /**
+         * Without it a connection that stalls (for example while Android
+         * suspends the network of a background app) blocks yt-dlp forever.
+         */
+        const val SOCKET_TIMEOUT_SECONDS = "30"
     }
 }
 
