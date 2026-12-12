@@ -3,6 +3,7 @@ package com.example.video_downloader
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -33,6 +34,76 @@ class YtDlpExtractor(context: Context) {
         }
     }
 
+    /**
+     * Downloads [url] to [outputPath] with yt-dlp, which merges separate video
+     * and audio streams with ffmpeg. [selector] comes from an option built by
+     * [youtubePayload]: "video:<res>" or "audio". [processId] lets [cancel]
+     * stop the download; [onProgress] gets the overall progress from 0 to 1.
+     */
+    fun download(
+        url: String,
+        selector: String,
+        outputPath: String,
+        processId: String,
+        onProgress: (Double) -> Unit,
+    ): String {
+        ensureReady()
+        val isVideo = selector.startsWith("video:")
+        if (isVideo) {
+            ensureFfmpeg()
+        }
+        val request = YoutubeDLRequest(url).apply {
+            addOption("--no-warnings")
+            addOption("--socket-timeout", SOCKET_TIMEOUT_SECONDS)
+            addOption("--no-playlist")
+            addOption("--force-overwrites")
+            addOption("-o", outputPath)
+            if (isVideo) {
+                val res = selector.removePrefix("video:").toIntOrNull() ?: DEFAULT_RES
+                addOption("-f", "bv*+ba/b")
+                // res is the smaller side, so it also fits vertical Shorts. H.264
+                // and AAC in MP4 play everywhere the file may be shared.
+                addOption("-S", "res:$res,vcodec:h264,acodec:m4a")
+                addOption("--merge-output-format", "mp4")
+            } else {
+                addOption("-f", "ba[ext=m4a]/ba")
+            }
+            if (isInstagram(url) && InstagramSession.isLoggedIn(appContext)) {
+                addOption("--cookies", InstagramSession.cookieFile(appContext).absolutePath)
+            }
+        }
+
+        // A video download fetches the video stream, then the audio stream, and
+        // reports 0-100% for each; weight them into one progress value.
+        var part = 0
+        var last = 0f
+        val callback: (Float, Long, String) -> Unit = { percent, _, _ ->
+            if (percent >= 0) {
+                if (percent + 50 < last) part++
+                last = percent
+                val fraction = (percent / 100.0).coerceIn(0.0, 1.0)
+                onProgress(
+                    if (!isVideo) fraction
+                    else if (part == 0) fraction * VIDEO_SHARE
+                    else VIDEO_SHARE + fraction * (1 - VIDEO_SHARE),
+                )
+            }
+        }
+        try {
+            YoutubeDL.getInstance().execute(request, processId, callback)
+        } catch (error: YoutubeDL.CanceledException) {
+            throw MediaExtractException("CANCELLED", "Download cancelado.")
+        } catch (error: YoutubeDLException) {
+            throw mapError(error, isInstagram(url))
+        }
+        if (!java.io.File(outputPath).isFile) {
+            throw MediaExtractException("DOWNLOAD_FAILED", "O yt-dlp não gerou o arquivo esperado.")
+        }
+        return outputPath
+    }
+
+    fun cancel(processId: String): Boolean = YoutubeDL.getInstance().destroyProcessById(processId)
+
     @Synchronized
     private fun ensureReady() {
         try {
@@ -44,6 +115,24 @@ class YtDlpExtractor(context: Context) {
             )
         }
         updateIfStale()
+    }
+
+    /**
+     * ffmpeg is only needed to merge video and audio, so it is unpacked on the
+     * first such download instead of slowing down (or risking) extraction.
+     */
+    @Synchronized
+    private fun ensureFfmpeg() {
+        try {
+            FFmpeg.getInstance().init(appContext)
+        } catch (error: Throwable) {
+            // init unpacks a zip; any failure there must not crash the app.
+            Log.e(TAG, "ffmpeg init failed", error)
+            throw MediaExtractException(
+                "INIT_FAILED",
+                "Não foi possível preparar o ffmpeg para juntar vídeo e áudio: ${error.message}",
+            )
+        }
     }
 
     private fun updateIfStale() {
@@ -339,6 +428,9 @@ class YtDlpExtractor(context: Context) {
          * suspends the network of a background app) blocks yt-dlp forever.
          */
         const val SOCKET_TIMEOUT_SECONDS = "30"
+
+        /** Share of a video download's progress given to the video stream. */
+        const val VIDEO_SHARE = 0.85
     }
 }
 
