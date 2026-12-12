@@ -9,7 +9,8 @@ enviadas para um backend Python configurável.
 
 ## Funcionalidades
 
-- Extração de vídeo e áudio do YouTube
+- Extração de vídeo e áudio do YouTube; no Android, até 1080p, juntando vídeo
+  e áudio no aparelho ([guia](docs/youtube.pt-BR.md))
 - Reels e publicações do Instagram no Android por um yt-dlp embutido
   ([youtubedl-android](https://github.com/JunkFood02/youtubedl-android)),
   que se atualiza para a versão estável mais recente no máximo uma vez por dia
@@ -155,6 +156,16 @@ cada item vira uma opção separada, e **Baixar todas** baixa o post inteiro. O
 compartilhamento rápido envia todos os itens de uma vez.
 
 Veja o guia completo: [Fotos e carrosséis do Instagram](docs/instagram-photos.pt-BR.md).
+
+## Vídeos do YouTube em alta qualidade
+
+No Android, o YouTube é baixado pelo yt-dlp embutido, que junta o melhor vídeo
+H.264 (até 1080p) com o áudio original em um único MP4, usando o ffmpeg do
+youtubedl-android. Isso permite baixar vídeos que não têm nenhum formato com
+vídeo e áudio juntos, como muitos Shorts. Há também a opção de baixar só o
+áudio (M4A). O ffmpeg aumenta o APK arm64 em cerca de 34 MB.
+
+Veja o guia completo: [Vídeos do YouTube em alta qualidade](docs/youtube.pt-BR.md).
 
 ## Segurança do backend e uso responsável
 

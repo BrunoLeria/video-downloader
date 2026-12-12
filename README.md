@@ -8,7 +8,8 @@ supported extraction requests are sent to a configurable Python backend.
 
 ## Features
 
-- YouTube video and audio extraction
+- YouTube video and audio extraction; on Android, up to 1080p by merging video
+  and audio on the device ([guide](docs/youtube.md))
 - Instagram Reels and posts on Android through a bundled yt-dlp
   ([youtubedl-android](https://github.com/JunkFood02/youtubedl-android)),
   which updates itself to the latest stable yt-dlp at most once a day
@@ -151,6 +152,16 @@ preview each item is its own option, and **Baixar todas** (Download all)
 downloads the whole post. The quick share sends every item at once.
 
 See the full guide: [Instagram photos and carousels](docs/instagram-photos.md).
+
+## High-quality YouTube videos
+
+On Android, YouTube is downloaded by the bundled yt-dlp, which merges the best
+H.264 video (up to 1080p) with the original audio into one MP4, using
+youtubedl-android's ffmpeg. This downloads videos that have no format with
+both video and audio, like many Shorts. Audio-only (M4A) is offered too.
+ffmpeg adds about 34 MB to the arm64 APK.
+
+See the full guide: [High-quality YouTube videos](docs/youtube.md).
 
 ## Backend security and responsible use
 
