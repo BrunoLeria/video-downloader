@@ -67,40 +67,68 @@ class AppProvider extends ChangeNotifier {
   bool get needsInstagramLogin => _needsInstagramLogin;
 
   MediaOption? get quickDownloadOption {
-    if (_currentOptions.isEmpty) {
-      return null;
-    }
+    final options = quickDownloadOptions;
+    return options.isEmpty ? null : options.first;
+  }
 
-    final candidates = _currentOptions.where(
-      (option) =>
-          option.type != MediaType.audio && option.url.trim().isNotEmpty,
+  /// What the quick share sends: the best option of every item of a
+  /// multi-item post (an Instagram carousel), or the single best option.
+  List<MediaOption> get quickDownloadOptions =>
+      bestOptionPerItem(_currentOptions);
+
+  String get quickShareLabel {
+    final options = quickDownloadOptions;
+    if (options.length > 1) {
+      return 'Compartilhamento rápido (${options.length} itens)';
+    }
+    if (options.isNotEmpty && options.first.type == MediaType.image) {
+      return 'Compartilhamento rápido (foto)';
+    }
+    return 'Compartilhamento rápido (MP4)';
+  }
+
+  /// The best option of each item, in item order. Options without an item
+  /// index form a single group, so single-item media yields one option.
+  static List<MediaOption> bestOptionPerItem(List<MediaOption> options) {
+    final groups = <int?, List<MediaOption>>{};
+    for (final option in options) {
+      if (option.url.trim().isEmpty) {
+        continue;
+      }
+      groups.putIfAbsent(option.item, () => []).add(option);
+    }
+    return [
+      for (final group in groups.values) _bestOption(group),
+    ];
+  }
+
+  /// Prefers video or photo over audio, then MP4, then the highest quality.
+  static MediaOption _bestOption(List<MediaOption> options) {
+    final candidates = options.where(
+      (option) => option.type != MediaType.audio,
     );
     if (candidates.isEmpty) {
-      final audio = _currentOptions.where(
-        (option) => option.url.trim().isNotEmpty,
-      );
-      return audio.isEmpty ? null : audio.first;
+      return options.first;
     }
-
-    int score(MediaOption option) {
-      final quality =
-          int.tryParse(
-            RegExp(r'(\d{3,4})p')
-                    .firstMatch(option.quality.toLowerCase())
-                    ?.group(1) ??
-                '',
-          ) ??
-          0;
-      final format = option.format.toLowerCase();
-      final mp4Score = format == 'mp4' ? 1000000 : 0;
-      return mp4Score +
-          quality * 1000 +
-          (option.estimatedBytes ?? 0).clamp(0, 999);
-    }
-
     return candidates.reduce(
-      (best, option) => score(option) > score(best) ? option : best,
+      (best, option) => _optionScore(option) > _optionScore(best) ? option : best,
     );
+  }
+
+  static int _optionScore(MediaOption option) {
+    final quality =
+        int.tryParse(
+          RegExp(r'(\d{3,4})p')
+                  .firstMatch(option.quality.toLowerCase())
+                  ?.group(1) ??
+              '',
+        ) ??
+        0;
+    final format = option.format.toLowerCase();
+    final mp4Score = format == 'mp4' ? 1000000 : 0;
+    return mp4Score +
+        quality * 1000 +
+        (option.estimatedBytes ?? 0).clamp(0, 999);
   }
 
   Future<void> initialize() async {
