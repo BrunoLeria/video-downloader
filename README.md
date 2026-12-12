@@ -12,6 +12,8 @@ supported extraction requests are sent to a configurable Python backend.
 - Instagram Reels and posts on Android through a bundled yt-dlp
   ([youtubedl-android](https://github.com/JunkFood02/youtubedl-android)),
   which updates itself to the latest stable yt-dlp at most once a day
+- Optional Instagram login to download reels that require an account
+  ([guide](docs/instagram-login.md))
 - Platform detection and URL normalization
 - Download quality selection
 - Quick MP4 download and share flow
@@ -129,6 +131,15 @@ directory and are recorded in History.
 Instagram links and YouTube Shorts can be shared directly from the Android share
 menu. The app recognizes the shared URL, extracts the media, and opens the
 quick-share sheet automatically.
+
+## Instagram login
+
+Instagram no longer serves many reels without login. On Android, log in under
+**Settings > Instagram account** or with the **Log in to Instagram** button
+shown when a link requires login. The password is typed into Instagram's own
+page and the app keeps only the session, on the device only.
+
+See the full guide: [Instagram login](docs/instagram-login.md).
 
 ## Backend security and responsible use
 
