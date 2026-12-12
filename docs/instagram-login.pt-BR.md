@@ -70,8 +70,9 @@ Instagram**.
 
 ### "There is no video in this post"
 
-O link é de uma publicação só com fotos. No momento o app baixa apenas
-vídeos, e o login não muda isso.
+Esse erro aparecia em posts só com fotos. Agora o app baixa fotos e
+carrosséis; atualize o app. Veja o guia
+[Fotos e carrosséis do Instagram](instagram-photos.pt-BR.md).
 
 ### A página de login pede uma confirmação ou código
 

@@ -15,6 +15,8 @@ enviadas para um backend Python configurável.
   que se atualiza para a versão estável mais recente no máximo uma vez por dia
 - Login opcional no Instagram para baixar reels que exigem conta
   ([guia](docs/instagram-login.pt-BR.md))
+- Fotos e carrosséis do Instagram, com "Baixar todas" e compartilhamento de
+  todos os itens de uma vez ([guia](docs/instagram-photos.pt-BR.md))
 - Detecção de plataforma e normalização de URLs
 - Seleção da qualidade do download
 - Download rápido de MP4 e compartilhamento
@@ -144,6 +146,15 @@ que aparece quando um link exige login. A senha é digitada na própria página 
 Instagram e o app guarda apenas a sessão, somente no aparelho.
 
 Veja o guia completo: [Login do Instagram](docs/instagram-login.pt-BR.md).
+
+## Fotos e carrosséis do Instagram
+
+No Android, posts só com fotos e carrosséis (posts com várias fotos ou vídeos)
+também são baixados, com as fotos na resolução original. Na pré-visualização,
+cada item vira uma opção separada, e **Baixar todas** baixa o post inteiro. O
+compartilhamento rápido envia todos os itens de uma vez.
+
+Veja o guia completo: [Fotos e carrosséis do Instagram](docs/instagram-photos.pt-BR.md).
 
 ## Segurança do backend e uso responsável
 
