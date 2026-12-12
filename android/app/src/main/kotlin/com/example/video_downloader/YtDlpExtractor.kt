@@ -26,7 +26,11 @@ class YtDlpExtractor(context: Context) {
         } catch (error: YoutubeDLException) {
             throw mapError(error, isInstagram(url))
         }
-        return toPayload(json)
+        return if (json.optString("extractor_key").startsWith("Youtube")) {
+            youtubePayload(json)
+        } else {
+            toPayload(json)
+        }
     }
 
     @Synchronized
@@ -126,6 +130,84 @@ class YtDlpExtractor(context: Context) {
             "options" to options,
         )
     }
+
+    /**
+     * YouTube serves video and audio as separate streams (many videos, such as
+     * Shorts with dubbed audio, have no combined format at all), so each
+     * option is a quality for yt-dlp to download and merge, not a direct URL.
+     */
+    private fun youtubePayload(root: JSONObject): Map<String, Any?> {
+        val pageUrl = root.nonBlank("webpage_url") ?: root.nonBlank("original_url")
+            ?: throw MediaExtractException("NO_MEDIA", "O yt-dlp não retornou o endereço do vídeo.")
+        val formats = root.optJSONArray("formats")?.objects().orEmpty()
+            .filter { (it.nonBlank("protocol") ?: "https") in setOf("https", "http") }
+        val videos = formats.filter { it.nonBlank("vcodec").let { c -> c != null && c != "none" } }
+        val audios = formats.filter {
+            it.nonBlank("vcodec") == "none" && it.nonBlank("acodec").let { c -> c != null && c != "none" }
+        }
+        // The original track, not an automatic dub, in M4A when possible.
+        val audio = audios.maxWithOrNull(
+            compareBy<JSONObject> { it.optInt("language_preference", -1) }
+                .thenBy { if (it.nonBlank("ext") == "m4a") 1 else 0 }
+                .thenBy { it.optDouble("abr", 0.0).takeUnless(Double::isNaN) ?: 0.0 },
+        )
+        val audioBytes = audio?.sizeBytes() ?: 0L
+
+        val options = videos
+            .map { it to resolution(it) }
+            .filter { (_, res) -> res in MIN_RES..DEFAULT_RES }
+            .groupBy({ it.second }, { it.first })
+            .toSortedMap(compareByDescending { it })
+            .map { (res, sameRes) ->
+                // Size of what -S picks: H.264 when available, else the largest.
+                val video = sameRes.firstOrNull { it.nonBlank("vcodec")?.startsWith("avc1") == true }
+                    ?: sameRes.maxByOrNull { it.sizeBytes() ?: 0L }
+                val bytes = video?.sizeBytes()?.plus(audioBytes)
+                mapOf(
+                    "type" to "video",
+                    "format" to "mp4",
+                    "quality" to "${res}p",
+                    "url" to pageUrl,
+                    "estimatedBytes" to bytes,
+                    "sizeLabel" to null,
+                    "ytDlpSelector" to "video:$res",
+                )
+            }
+            .take(MAX_VIDEO_OPTIONS)
+
+        if (options.isEmpty()) {
+            throw MediaExtractException("NO_MEDIA", "O yt-dlp não encontrou um vídeo que possa ser baixado.")
+        }
+        val audioOption = audio?.let {
+            mapOf(
+                "type" to "audio",
+                "format" to if (it.nonBlank("ext") == "m4a") "m4a" else (it.nonBlank("ext") ?: "m4a"),
+                "quality" to "Áudio",
+                "url" to pageUrl,
+                "estimatedBytes" to audioBytes.takeIf { size -> size > 0 },
+                "sizeLabel" to null,
+                "ytDlpSelector" to "audio",
+            )
+        }
+
+        return mapOf(
+            "title" to (root.nonBlank("title") ?: "Vídeo do YouTube"),
+            "author" to (root.nonBlank("uploader") ?: root.nonBlank("channel") ?: "Desconhecido"),
+            "thumbnail" to (root.nonBlank("thumbnail") ?: ""),
+            "durationSeconds" to (root.optDouble("duration").takeUnless(Double::isNaN) ?: 0.0).toInt(),
+            "options" to options + listOfNotNull(audioOption),
+        )
+    }
+
+    /** The smaller side, so a vertical 1080x1920 Short counts as 1080p. */
+    private fun resolution(format: JSONObject): Int {
+        val width = format.optInt("width", 0)
+        val height = format.optInt("height", 0)
+        return if (width > 0 && height > 0) minOf(width, height) else height
+    }
+
+    private fun JSONObject.sizeBytes(): Long? =
+        optLong("filesize", 0L).takeIf { it > 0 } ?: optLong("filesize_approx", 0L).takeIf { it > 0 }
 
     private fun isInstagram(url: String): Boolean {
         val host = Uri.parse(url).host?.lowercase() ?: return false
@@ -246,6 +328,11 @@ class YtDlpExtractor(context: Context) {
         const val KEY_LAST_UPDATE_CHECK = "lastUpdateCheck"
         const val UPDATE_INTERVAL_MS = 24L * 60 * 60 * 1000
         val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "heic")
+
+        /** Above 1080p YouTube has only VP9/AV1, which many apps cannot play in MP4. */
+        const val DEFAULT_RES = 1080
+        const val MIN_RES = 144
+        const val MAX_VIDEO_OPTIONS = 6
 
         /**
          * Without it a connection that stalls (for example while Android
