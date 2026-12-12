@@ -1,6 +1,7 @@
 package com.example.video_downloader
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
@@ -23,7 +24,7 @@ class YtDlpExtractor(context: Context) {
         val json = try {
             runYtDlp(url)
         } catch (error: YoutubeDLException) {
-            throw mapError(error)
+            throw mapError(error, isInstagram(url))
         }
         return toPayload(json)
     }
@@ -69,7 +70,7 @@ class YtDlpExtractor(context: Context) {
             // with "There is no video in this post"; with it, it still returns
             // the post, whose `thumbnail` is the original photo.
             addOption("--ignore-no-formats-error")
-            if (InstagramSession.isLoggedIn(appContext)) {
+            if (isInstagram(url) && InstagramSession.isLoggedIn(appContext)) {
                 addOption("--cookies", InstagramSession.cookieFile(appContext).absolutePath)
             }
         }
@@ -124,6 +125,11 @@ class YtDlpExtractor(context: Context) {
             "durationSeconds" to duration.toInt(),
             "options" to options,
         )
+    }
+
+    private fun isInstagram(url: String): Boolean {
+        val host = Uri.parse(url).host?.lowercase() ?: return false
+        return host == "instagram.com" || host.endsWith(".instagram.com")
     }
 
     /** A photo has no formats and no duration; a video without usable formats still has a duration. */
@@ -197,7 +203,7 @@ class YtDlpExtractor(context: Context) {
         }
     }
 
-    private fun mapError(error: YoutubeDLException): MediaExtractException {
+    private fun mapError(error: YoutubeDLException, instagram: Boolean): MediaExtractException {
         val stderr = error.message.orEmpty()
         val message = stderr.lineSequence()
             .map(String::trim)
@@ -206,6 +212,9 @@ class YtDlpExtractor(context: Context) {
             ?.trim()
             ?: stderr.trim().ifEmpty { "Falha desconhecida do yt-dlp." }
         val lower = stderr.lowercase()
+        if (!instagram) {
+            return MediaExtractException("EXTRACTION_FAILED", message)
+        }
         return when {
             "rate-limit" in lower || "429" in lower -> MediaExtractException(
                 "RATE_LIMITED",
