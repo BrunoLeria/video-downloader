@@ -64,6 +64,10 @@ class YtDlpExtractor(context: Context) {
         val request = YoutubeDLRequest(url).apply {
             addOption("--dump-single-json")
             addOption("--no-warnings")
+            // Photo posts have no video formats. Without this flag yt-dlp stops
+            // with "There is no video in this post"; with it, it still returns
+            // the post, whose `thumbnail` is the original photo.
+            addOption("--ignore-no-formats-error")
             if (InstagramSession.isLoggedIn(appContext)) {
                 addOption("--cookies", InstagramSession.cookieFile(appContext).absolutePath)
             }
@@ -73,45 +77,40 @@ class YtDlpExtractor(context: Context) {
     }
 
     private fun toPayload(root: JSONObject): Map<String, Any?> {
-        // Carousel posts come back as a playlist; collect formats from every entry.
+        // Carousel posts come back as a playlist with one entry per photo or video.
         val items = root.optJSONArray("entries")?.objects() ?: listOf(root)
         val first = items.firstOrNull() ?: root
+        val total = items.size
 
         val seenUrls = mutableSetOf<String>()
-        val options = items
-            .flatMap { item -> downloadableFormats(item) }
-            .sortedWith(
-                compareByDescending<JSONObject> { it.optInt("height", 0) }
-                    .thenByDescending { it.optDouble("tbr", 0.0).takeUnless(Double::isNaN) ?: 0.0 },
-            )
-            .filter { seenUrls.add(it.getString("url")) }
-            .map { format ->
-                val height = format.optInt("height", 0)
-                val bytes = format.optLong("filesize", 0L)
-                    .takeIf { it > 0 }
-                    ?: format.optLong("filesize_approx", 0L).takeIf { it > 0 }
-                mapOf(
-                    "type" to "video",
-                    "format" to (format.nonBlank("ext") ?: "mp4"),
-                    "quality" to if (height > 0) "${height}p" else "Original",
-                    "url" to format.getString("url"),
-                    "estimatedBytes" to bytes,
-                    "sizeLabel" to null,
-                )
+        val options = items.flatMapIndexed { index, item ->
+            val number = index + 1
+            if (isPhoto(item)) {
+                listOfNotNull(photoOption(item, number, total))
+            } else {
+                videoOptions(item, number, total)
             }
+        }.filter { seenUrls.add(it["url"] as String) }
 
         if (options.isEmpty()) {
             throw MediaExtractException(
                 "NO_MEDIA",
-                "O yt-dlp não encontrou um vídeo com áudio que possa ser baixado diretamente.",
+                "O yt-dlp não encontrou um vídeo com áudio ou uma foto que possa ser baixada diretamente.",
             )
         }
 
-        val title = root.nonBlank("title") ?: first.nonBlank("title") ?: "Mídia do Instagram"
         val author = root.nonBlank("uploader")
             ?: root.nonBlank("channel")
             ?: first.nonBlank("uploader")
             ?: "Desconhecido"
+        val channel = root.nonBlank("channel") ?: first.nonBlank("channel")
+        val onlyPhotos = options.all { it["type"] == "image" }
+        // yt-dlp titles every post "Video by <user>", which is wrong for photos.
+        val title = if (onlyPhotos && channel != null) {
+            if (options.size > 1) "Fotos de @$channel" else "Foto de @$channel"
+        } else {
+            root.nonBlank("title") ?: first.nonBlank("title") ?: "Mídia do Instagram"
+        }
         val thumbnail = root.nonBlank("thumbnail") ?: first.nonBlank("thumbnail") ?: ""
         val duration = root.optDouble("duration").takeUnless(Double::isNaN)
             ?: first.optDouble("duration").takeUnless(Double::isNaN)
@@ -124,6 +123,58 @@ class YtDlpExtractor(context: Context) {
             "durationSeconds" to duration.toInt(),
             "options" to options,
         )
+    }
+
+    /** A photo has no formats and no duration; a video without usable formats still has a duration. */
+    private fun isPhoto(item: JSONObject): Boolean =
+        (item.optJSONArray("formats")?.length() ?: 0) == 0 &&
+            !item.has("url") &&
+            item.optDouble("duration").isNaN()
+
+    /** yt-dlp picks the largest, uncropped photo as `thumbnail`. */
+    private fun photoOption(item: JSONObject, number: Int, total: Int): Map<String, Any?>? {
+        val url = item.nonBlank("thumbnail")
+            ?: item.optJSONArray("thumbnails")?.objects()?.lastOrNull()?.nonBlank("url")
+            ?: return null
+        return mapOf(
+            "type" to "image",
+            "format" to imageExtension(url),
+            "quality" to if (total > 1) "Foto $number de $total" else "Original",
+            "url" to url,
+            "estimatedBytes" to null,
+            "sizeLabel" to null,
+            "item" to number,
+        )
+    }
+
+    private fun videoOptions(item: JSONObject, number: Int, total: Int): List<Map<String, Any?>> =
+        downloadableFormats(item)
+            .sortedWith(
+                compareByDescending<JSONObject> { it.optInt("height", 0) }
+                    .thenByDescending { it.optDouble("tbr", 0.0).takeUnless(Double::isNaN) ?: 0.0 },
+            )
+            .map { format ->
+                val height = format.optInt("height", 0)
+                val bytes = format.optLong("filesize", 0L)
+                    .takeIf { it > 0 }
+                    ?: format.optLong("filesize_approx", 0L).takeIf { it > 0 }
+                val quality = if (height > 0) "${height}p" else "Original"
+                mapOf(
+                    "type" to "video",
+                    "format" to (format.nonBlank("ext") ?: "mp4"),
+                    "quality" to if (total > 1) "Vídeo $number de $total • $quality" else quality,
+                    "url" to format.getString("url"),
+                    "estimatedBytes" to bytes,
+                    "sizeLabel" to null,
+                    "item" to number,
+                )
+            }
+
+    private fun imageExtension(url: String): String {
+        val ext = android.net.Uri.parse(url).lastPathSegment
+            ?.substringAfterLast('.', "")
+            ?.lowercase()
+        return ext?.takeIf { it in IMAGE_EXTENSIONS } ?: "jpg"
     }
 
     /**
@@ -184,6 +235,7 @@ class YtDlpExtractor(context: Context) {
         const val PREFS_NAME = "yt_dlp_extractor"
         const val KEY_LAST_UPDATE_CHECK = "lastUpdateCheck"
         const val UPDATE_INTERVAL_MS = 24L * 60 * 60 * 1000
+        val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "heic")
     }
 }
 
