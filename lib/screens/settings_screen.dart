@@ -87,6 +87,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'O arquivo temporário será removido quando o compartilhamento terminar.',
             ),
           ),
+          if (app.instagramLoginSupported) ...[
+            const SizedBox(height: 12),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.account_circle),
+                title: const Text('Conta do Instagram'),
+                subtitle: Text(
+                  app.instagramLoggedIn
+                      ? 'Conectada. Usada para baixar reels e posts que exigem login.'
+                      : 'Alguns reels só são liberados com login. A senha é digitada '
+                            'na página do Instagram e não é lida pelo app.',
+                ),
+                isThreeLine: true,
+                trailing: app.instagramLoggedIn
+                    ? TextButton(
+                        onPressed: () async {
+                          await app.logoutInstagram();
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Conta do Instagram desconectada.'),
+                            ),
+                          );
+                        },
+                        child: const Text('Sair'),
+                      )
+                    : FilledButton.tonal(
+                        onPressed: () async {
+                          final ok = await app.loginInstagram();
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                ok
+                                    ? 'Conta do Instagram conectada.'
+                                    : 'Login não concluído.',
+                              ),
+                            ),
+                          );
+                        },
+                        child: const Text('Entrar'),
+                      ),
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           TextFormField(
             controller: _backendController,

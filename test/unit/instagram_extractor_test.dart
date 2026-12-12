@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_downloader/extractors/instagram_extractor.dart';
 import 'package:video_downloader/models/media_info.dart';
@@ -48,5 +49,32 @@ void main() {
     test('retorna lista vazia quando não há opções', () {
       expect(InstagramExtractor.parseOptions(null), isEmpty);
     });
-  });
+  
+    test('LOGIN_REQUIRED sem sessão vira InstagramLoginRequiredException', () {
+      final error = InstagramExtractor.mapPlatformError(
+        PlatformException(
+          code: 'LOGIN_REQUIRED',
+          message: 'O Instagram não liberou este conteúdo sem login.',
+          details: {'loggedIn': false},
+        ),
+      );
+      expect(error, isA<InstagramLoginRequiredException>());
+      expect((error as InstagramLoginRequiredException).loggedIn, isFalse);
+    });
+
+    test('LOGIN_REQUIRED com sessão marca loggedIn', () {
+      final error = InstagramExtractor.mapPlatformError(
+        PlatformException(code: 'LOGIN_REQUIRED', details: {'loggedIn': true}),
+      );
+      expect((error as InstagramLoginRequiredException).loggedIn, isTrue);
+    });
+
+    test('outros códigos continuam como FormatException', () {
+      final error = InstagramExtractor.mapPlatformError(
+        PlatformException(code: 'EXTRACTION_FAILED', message: 'falhou'),
+      );
+      expect(error, isA<FormatException>());
+      expect((error as FormatException).message, 'falhou');
+    });
+});
 }

@@ -6,6 +6,19 @@ import 'package:video_downloader/extractors/media_extractor.dart';
 import 'package:video_downloader/models/media_info.dart';
 import 'package:video_downloader/models/media_option.dart';
 
+/// Instagram refused the content without (or even with) a logged-in session.
+class InstagramLoginRequiredException implements Exception {
+  const InstagramLoginRequiredException(this.message, {this.loggedIn = false});
+
+  final String message;
+
+  /// Whether a session was already sent with the failed request.
+  final bool loggedIn;
+
+  @override
+  String toString() => 'InstagramLoginRequiredException: $message';
+}
+
 /// On Android, extracts Instagram media with the yt-dlp copy bundled in the
 /// app (see `YtDlpExtractor.kt`). Elsewhere it falls back to the backend.
 class InstagramExtractor implements MediaExtractor {
@@ -80,12 +93,24 @@ class InstagramExtractor implements MediaExtractor {
       }
       return map;
     } on PlatformException catch (error) {
-      throw FormatException(
-        error.message?.isNotEmpty == true
-            ? error.message!
-            : 'Falha ao extrair o Instagram.',
+      throw mapPlatformError(error);
+    }
+  }
+
+  /// Turns an error from the Android extractor into the exception the app shows.
+  static Exception mapPlatformError(PlatformException error) {
+    if (error.code == 'LOGIN_REQUIRED') {
+      final details = error.details;
+      return InstagramLoginRequiredException(
+        error.message ?? 'O Instagram exige login para este conteúdo.',
+        loggedIn: details is Map && details['loggedIn'] == true,
       );
     }
+    return FormatException(
+      error.message?.isNotEmpty == true
+          ? error.message!
+          : 'Falha ao extrair o Instagram.',
+    );
   }
 
   static List<MediaOption> parseOptions(Object? raw) {
