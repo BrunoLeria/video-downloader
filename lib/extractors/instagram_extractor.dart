@@ -120,12 +120,13 @@ class InstagramExtractor implements MediaExtractor {
         .map((item) {
           final option = Map<String, dynamic>.from(item);
           return MediaOption(
-            type: MediaType.video,
+            type: option['type'] == 'image' ? MediaType.image : MediaType.video,
             format: option['format'] as String? ?? 'mp4',
             quality: option['quality'] as String? ?? 'Original',
             url: option['url'] as String? ?? '',
             estimatedBytes: (option['estimatedBytes'] as num?)?.toInt(),
             sizeLabel: option['sizeLabel'] as String?,
+            item: (option['item'] as num?)?.toInt(),
           );
         })
         .where((option) => option.url.isNotEmpty)
