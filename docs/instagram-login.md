@@ -72,8 +72,9 @@ to Instagram again).
 
 ### "There is no video in this post"
 
-The link is a photo-only post. The app currently downloads videos only, and
-logging in does not change that.
+This error used to appear on photo-only posts. The app now downloads photos
+and carousels; update the app. See the
+[Instagram photos and carousels](instagram-photos.md) guide.
 
 ### The login page asks for a confirmation or a code
 
