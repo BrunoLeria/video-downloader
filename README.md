@@ -14,6 +14,8 @@ supported extraction requests are sent to a configurable Python backend.
   which updates itself to the latest stable yt-dlp at most once a day
 - Optional Instagram login to download reels that require an account
   ([guide](docs/instagram-login.md))
+- Instagram photos and carousels, with "download all" and sharing every item
+  at once ([guide](docs/instagram-photos.md))
 - Platform detection and URL normalization
 - Download quality selection
 - Quick MP4 download and share flow
@@ -140,6 +142,15 @@ shown when a link requires login. The password is typed into Instagram's own
 page and the app keeps only the session, on the device only.
 
 See the full guide: [Instagram login](docs/instagram-login.md).
+
+## Instagram photos and carousels
+
+On Android, photo-only posts and carousels (posts with several photos or
+videos) are downloaded too, with photos at their original resolution. In the
+preview each item is its own option, and **Baixar todas** (Download all)
+downloads the whole post. The quick share sends every item at once.
+
+See the full guide: [Instagram photos and carousels](docs/instagram-photos.md).
 
 ## Backend security and responsible use
 
